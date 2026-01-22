@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>家庭菜園ガントチャート</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700&display=swap');
+
+        body {
+            font-family: 'Zen Maru Gothic', sans-serif;
+            background-color: #f0fdf4; /* bg-green-50 */
+        }
+
+        /* カスタムスクロールバー */
+        .gantt-scroll::-webkit-scrollbar {
+            height: 10px;
+            width: 10px;
+        }
+        .gantt-scroll::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 4px;
+        }
+        .gantt-scroll::-webkit-scrollbar-thumb {
+            background: #86efac; 
+            border-radius: 4px;
+        }
+        .gantt-scroll::-webkit-scrollbar-thumb:hover {
+            background: #4ade80; 
+        }
+
+        /* 今日の日付ライン */
+        .today-line {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 2px;
+            background-color: #ef4444;
+            z-index: 10;
+            pointer-events: none;
+        }
+        .today-label {
+            position: absolute;
+            top: -24px;
+            transform: translateX(-50%);
+            background-color: #ef4444;
+            color: white;
+            font-size: 0.7rem;
+            padding: 2px 6px;
+            border-radius: 4px;
+            white-space: nowrap;
+        }
+
+        .task-bar {
+            transition: all 0.2s;
+        }
+        .task-bar:hover {
+            filter: brightness(1.1);
+            transform: scaleY(1.1);
+            z-index: 20;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+    </style>
+</head>
+<body class="text-gray-800 h-screen flex flex-col overflow-hidden">
+
+    <!-- ヘッダー -->
+    <header class="bg-white border-b border-green-200 shadow-sm z-30 flex-none">
+        <div class="max-w-7xl mx-auto px-4 py-3 flex justify-between items-center">
+            <div class="flex items-center gap-2">
+                <i class="fa-solid fa-seedling text-green-600 text-xl"></i>
+                <h1 class="text-xl font-bold text-green-800">家庭菜園 計画表</h1>
+            </div>
+            <div class="flex gap-2">
+                <button onclick="openModal()" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg shadow transition flex items-center gap-2 text-sm font-bold">
+                    <i class="fa-solid fa-plus"></i> <span class="hidden sm:inline">追加</span>
+                </button>
+                <button onclick="resetData()" class="bg-gray-100 hover:bg-gray-200 text-gray-600 px-3 py-2 rounded-lg transition text-sm">
+                    <i class="fa-solid fa-rotate-right"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main class="flex-1 flex overflow-hidden relative">
+        
+        <!-- 左サイドバー（作物リスト） -->
+        <div class="w-32 sm:w-48 bg-white border-r border-green-200 flex-none z-20 shadow-lg flex flex-col">
+            <div class="h-12 bg-green-50 border-b border-green-200 flex items-center px-4 font-bold text-green-800 text-sm flex-none">
+                作物名
+            </div>
+            <div id="crop-list" class="overflow-y-hidden flex-1 bg-white">
+                <!-- JSで生成 -->
+            </div>
+        </div>
+
+        <!-- ガントチャートエリア -->
+        <div class="flex-1 flex flex-col overflow-hidden bg-white relative">
+            <!-- 日付ヘッダー -->
+            <div id="timeline-header-container" class="h-12 bg-green-50 border-b border-green-200 flex overflow-hidden select-none relative">
+                <!-- JSで目盛りを生成 -->
+            </div>
+
+            <!-- チャート本体 -->
+            <div id="gantt-body" class="flex-1 overflow-auto gantt-scroll relative bg-stripes">
+                <!-- 今日のライン -->
+                <div id="today-marker" class="today-line hidden">
+                    <div class="today-label">今日</div>
+                </div>
+                
+                <!-- バーが表示されるエリア -->
+                <div id="bars-container" class="relative min-h-full">
+                    <!-- JSでバーを生成 -->
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 入力モーダル -->
+    <div id="modal" class="fixed inset-0 bg-black/50 z-50 hidden flex items-center justify-center p-4 backdrop-blur-sm">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden transform transition-all scale-100">
+            <div class="bg-green-600 p-4 flex justify-between items-center text-white">
+                <h3 class="font-bold text-lg"><i class="fa-solid fa-pen-to-square mr-2"></i>作業を追加・編集</h3>
+                <button onclick="closeModal()" class="hover:bg-green-700 p-1 rounded"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="p-6 space-y-4">
+                <input type="hidden" id="task-id">
+                
+                <div>
+                    <label class="block text-sm font-bold text-gray-700 mb-1">作物名</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="crop-name" class="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-green-500 outline-none" placeholder="例：トマト">
+                        <select id="crop-icon" class="border border-gray-300 rounded-lg p-2 text-xl">
+                            <option value="🍅">🍅</option>
+                            <option value="🍆">🍆</option>
+                            <option value="🥒">🥒</option>
+                            <option value="🫑">🫑</option>
+                            <option value="🥔">🥔</option>
+                            <option value="🥕">🥕</option>
+                            <option value="🥬">🥬</option>
+                            <option value="🍓">🍓</option>
+                            <option value="🌱">🌱</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-bold text-gray-700 mb-1">作業内容</label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" onclick="setType('sowing')" class="type-btn border rounded-lg p-2 text-sm text-center hover:bg-gray-50 transition" data-type="sowing">
+                            <span class="inline-block w-3 h-3 rounded-full bg-teal-400 mr-1"></span>種まき
+                        </button>
+                        <button type="button" onclick="setType('planting')" class="type-btn border rounded-lg p-2 text-sm text-center hover:bg-gray-50 transition" data-type="planting">
+                            <span class="inline-block w-3 h-3 rounded-full bg-green-600 mr-1"></span>植え付け
+                        </button>
+                        <button type="button" onclick="setType('care')" class="type-btn border rounded-lg p-2 text-sm text-center hover:bg-gray-50 transition" data-type="care">
+                            <span class="inline-block w-3 h-3 rounded-full bg-blue-400 mr-1"></span>追肥・世話
+                        </button>
+                        <button type="button" onclick="setType('harvest')" class="type-btn border rounded-lg p-2 text-sm text-center hover:bg-gray-50 transition" data-type="harvest">
+                            <span class="inline-block w-3 h-3 rounded-full bg-orange-500 mr-1"></span>収穫
+                        </button>
+                    </div>
+                    <input type="hidden" id="task-type" value="planting">
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 mb-1">開始日</label>
+                        <input type="date" id="start-date" class="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-green-500 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 mb-1">終了日</label>
+                        <input type="date" id="end-date" class="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-green-500 outline-none">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-bold text-gray-700 mb-1">メモ（任意）</label>
+                    <input type="text" id="task-memo" class="w-full border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-green-500 outline-none" placeholder="品種名や注意事項など">
+                </div>
+
+            </div>
+            <div class="p-4 bg-gray-50 flex justify-between items-center border-t">
+                <button type="button" onclick="deleteTask()" id="delete-btn" class="text-red-500 hover:text-red-700 text-sm font-bold px-3 py-2 hidden">
+                    <i class="fa-solid fa-trash"></i> 削除
+                </button>
+                <div class="flex gap-2 ml-auto">
+                    <button onclick="closeModal()" class="px-4 py-2 text-gray-600 hover:bg-gray-200 rounded-lg transition font-bold">キャンセル</button>
+                    <button onclick="saveTask()" class="px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 shadow transition font-bold">保存</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 通知トースト -->
+    <div id="toast" class="fixed bottom-4 right-4 bg-gray-800 text-white px-6 py-3 rounded-lg shadow-lg transform translate-y-20 opacity-0 transition-all duration-300 z-50">
+        保存しました
+    </div>
+
+<script>
+    // --- 設定 ---
+    const CONFIG = {
+        colWidth: 40, // 1日あたりの幅(px)
+        rowHeight: 60, // 1行の高さ(px)
+        barHeight: 28, // バーの高さ(px)
+        startMonth: 2, // 3月 (JSの月は0始まりなので2)
+        endMonth: 10,  // 11月
+        year: new Date().getFullYear(),
+        colors: {
+            sowing: { bg: 'bg-teal-400', border: 'border-teal-600', label: '種まき' },
+            planting: { bg: 'bg-green-600', border: 'border-green-800', label: '植え付け' },
+            care: { bg: 'bg-blue-400', border: 'border-blue-600', label: '世話' },
+            harvest: { bg: 'bg-orange-500', border: 'border-orange-700', label: '収穫' }
+        }
+    };
+
+    // 初期データ（サンプル）
+    const defaultData = [
+        { id: 1, crop: 'トマト', icon: '🍅', type: 'sowing', start: `${CONFIG.year}-03-10`, end: `${CONFIG.year}-03-25`, memo: 'ポット蒔き' },
+        { id: 2, crop: 'トマト', icon: '🍅', type: 'planting', start: `${CONFIG.year}-05-01`, end: `${CONFIG.year}-05-07`, memo: '定植' },
+        { id: 3, crop: 'トマト', icon: '🍅', type: 'care', start: `${CONFIG.year}-05-15`, end: `${CONFIG.year}-07-10`, memo: 'わき芽かき' },
+        { id: 4, crop: 'トマト', icon: '🍅', type: 'harvest', start: `${CONFIG.year}-07-01`, end: `${CONFIG.year}-08-31`, memo: '' },
+        { id: 5, crop: 'きゅうり', icon: '🥒', type: 'planting', start: `${CONFIG.year}-05-10`, end: `${CONFIG.year}-05-15`, memo: 'ネット張り' },
+        { id: 6, crop: 'きゅうり', icon: '🥒', type: 'harvest', start: `${CONFIG.year}-06-20`, end: `${CONFIG.year}-08-15`, memo: '毎日収穫！' },
+        { id: 7, crop: 'ナス', icon: '🍆', type: 'planting', start: `${CONFIG.year}-05-05`, end: `${CONFIG.year}-05-12`, memo: '' },
+        { id: 8, crop: 'ナス', icon: '🍆', type: 'harvest', start: `${CONFIG.year}-07-10`, end: `${CONFIG.year}-10-10`, memo: '秋ナスも' },
+    ];
+
+    let tasks = [];
+    let chartStartDate, chartEndDate, totalDays;
+
+    // --- 初期化 ---
+    function init() {
+        // 日付範囲の設定
+        chartStartDate = new Date(CONFIG.year, CONFIG.startMonth, 1);
+        chartEndDate = new Date(CONFIG.year, CONFIG.endMonth + 1, 0); // 月末
+        totalDays = Math.floor((chartEndDate - chartStartDate) / (1000 * 60 * 60 * 24)) + 1;
+
+        // ローカルストレージから読み込み
+        const savedData = localStorage.getItem('gardenGanttData');
+        if (savedData) {
+            tasks = JSON.parse(savedData);
+        } else {
+            tasks = JSON.parse(JSON.stringify(defaultData));
+        }
+
+        renderTimelineHeader();
+        renderChart();
+        setupSyncScroll();
+        scrollToToday();
+    }
+
+    // --- 描画ロジック ---
+
+    // ヘッダー（月と日）の描画
+    function renderTimelineHeader() {
+        const headerContainer = document.getElementById('timeline-header-container');
+        const width = totalDays * CONFIG.colWidth;
+        
+        let html = `<div style="width: ${width}px; height: 100%; position: relative;">`;
+        
+        // 月の描画
+        let currentDate = new Date(chartStartDate);
+        while (currentDate <= chartEndDate) {
+            const year = currentDate.getFullYear();
+            const month = currentDate.getMonth();
+            
+            // この月の最後の日を取得
+            const lastDayOfMonth = new Date(year, month + 1, 0);
+            // 描画範囲内での終了日
+            const segmentEnd = lastDayOfMonth < chartEndDate ? lastDayOfMonth : chartEndDate;
+            
+            const daysInSegment = Math.floor((segmentEnd - currentDate) / (1000 * 60 * 60 * 24)) + 1;
+            const segmentWidth = daysInSegment * CONFIG.colWidth;
+            
+            html += `
+                <div class="absolute border-r border-green-300 bg-green-100/50 flex items-center justify-center font-bold text-green-800 text-sm"
+                     style="left: ${getDaysDiff(chartStartDate, currentDate) * CONFIG.colWidth}px; width: ${segmentWidth}px; height: 50%; top: 0;">
+                    ${month + 1}月
+                </div>
+            `;
+            
+            // 日の描画（5日おき、または週ごとなど簡略化して表示）
+            for(let i=0; i<daysInSegment; i++) {
+                let d = new Date(currentDate);
+                d.setDate(d.getDate() + i);
+                const day = d.getDate();
+                const dayOfWeek = d.getDay(); // 0:Sun, 6:Sat
+                
+                // 土日の色付け用クラス
+                let colorClass = "text-gray-500";
+                let bgClass = "";
+                if(dayOfWeek === 0) { colorClass = "text-red-500"; bgClass="bg-red-50"; }
+                else if(dayOfWeek === 6) { colorClass = "text-blue-500"; bgClass="bg-blue-50"; }
+
+                const leftPos = (getDaysDiff(chartStartDate, d)) * CONFIG.colWidth;
+
+                html += `
+                    <div class="absolute border-r border-green-100 flex flex-col items-center justify-end pb-1 text-xs ${colorClass} ${bgClass}"
+                         style="left: ${leftPos}px; width: ${CONFIG.colWidth}px; height: 50%; bottom: 0;">
+                        ${day}
+                    </div>
+                `;
+            }
+
+            currentDate = new Date(year, month + 1, 1);
+        }
+        
+        html += '</div>';
+        headerContainer.innerHTML = html;
+    }
+
+    // メインチャートと左リストの描画
+    function renderChart() {
+        // 作物でグループ化
+        const cropGroups = {};
+        // 現在あるタスクからグループを作る
+        tasks.forEach(task => {
+            const key = task.crop + ':::' + task.icon; // 名前とアイコンで識別
+            if (!cropGroups[key]) cropGroups[key] = [];
+            cropGroups[key].push(task);
+        });
+
+        // データがない場合でも、既存のキー（作物）だけは維持したいが、
+        // 今回はシンプルにタスクベースで描画する。
+        // タスクがない作物は表示されない仕様。
+
+        const cropListEl = document.getElementById('crop-list');
+        const barsContainerEl = document.getElementById('bars-container');
+        
+        cropListEl.innerHTML = '';
+        barsContainerEl.innerHTML = '';
+
+        // 背景のグリッド（縞々）
+        const width = totalDays * CONFIG.colWidth;
+        barsContainerEl.style.width = `${width}px`;
+
+        // 今日のライン更新
+        updateTodayLine();
+
+        let rowIndex = 0;
+        Object.keys(cropGroups).sort().forEach(key => {
+            const [cropName, icon] = key.split(':::');
+            const groupTasks = cropGroups[key];
+
+            // 1. 左サイドバーの行
+            const rowDiv = document.createElement('div');
+            rowDiv.className = 'h-[60px] border-b border-green-100 flex items-center px-4 hover:bg-green-50 transition cursor-pointer';
+            rowDiv.innerHTML = `<span class="text-xl mr-2">${icon}</span> <span class="font-medium text-gray-700 truncate">${cropName}</span>`;
+            rowDiv.onclick = () => openModalForNew(cropName, icon); // この作物の新規追加を開く
+            cropListEl.appendChild(rowDiv);
+
+            // 2. 右チャートの行背景
+            const chartRowBg = document.createElement('div');
+            chartRowBg.className = 'absolute w-full border-b border-green-100 box-border hover:bg-green-50/30 transition';
+            chartRowBg.style.top = `${rowIndex * CONFIG.rowHeight}px`;
+            chartRowBg.style.height = `${CONFIG.rowHeight}px`;
+            
+            // 縦のグリッド線（週末強調）
+            let currentDate = new Date(chartStartDate);
+            for(let i=0; i<totalDays; i++) {
+                if(currentDate.getDay() === 0) { // 日曜
+                    const line = document.createElement('div');
+                    line.className = 'absolute top-0 bottom-0 bg-red-50/50 pointer-events-none';
+                    line.style.left = `${i * CONFIG.colWidth}px`;
+                    line.style.width = `${CONFIG.colWidth}px`;
+                    chartRowBg.appendChild(line);
+                } else if (currentDate.getDay() === 6) { // 土曜
+                    const line = document.createElement('div');
+                    line.className = 'absolute top-0 bottom-0 bg-blue-50/50 pointer-events-none';
+                    line.style.left = `${i * CONFIG.colWidth}px`;
+                    line.style.width = `${CONFIG.colWidth}px`;
+                    chartRowBg.appendChild(line);
+                }
+                currentDate.setDate(currentDate.getDate() + 1);
+            }
+            barsContainerEl.appendChild(chartRowBg);
+
+            // 3. タスクバーの配置
+            groupTasks.forEach(task => {
+                const start = new Date(task.start);
+                const end = new Date(task.end);
+                
+                // チャート範囲外ならスキップ
+                if (end < chartStartDate || start > chartEndDate) return;
+
+                // 座標計算
+                const startOffset = Math.max(0, getDaysDiff(chartStartDate, start));
+                const duration = Math.max(1, getDaysDiff(start, end) + 1);
+                
+                const left = startOffset * CONFIG.colWidth;
+                const width = duration * CONFIG.colWidth;
+
+                const bar = document.createElement('div');
+                const colorConfig = CONFIG.colors[task.type] || CONFIG.colors.care;
+                
+                bar.className = `task-bar absolute rounded-md shadow-sm border ${colorConfig.bg} ${colorConfig.border} text-white text-xs flex items-center justify-center cursor-pointer overflow-hidden whitespace-nowrap px-2 z-10`;
+                bar.style.left = `${left + 2}px`; // 2pxのマージン
+                bar.style.width = `${width - 4}px`;
+                bar.style.top = `${rowIndex * CONFIG.rowHeight + (CONFIG.rowHeight - CONFIG.barHeight)/2}px`;
+                bar.style.height = `${CONFIG.barHeight}px`;
+                
+                // コンテンツ
+                bar.innerHTML = `<span class="font-bold drop-shadow-md">${colorConfig.label}</span>${task.memo ? `<span class="ml-2 opacity-90 text-[10px] hidden sm:inline">:${task.memo}</span>` : ''}`;
+                
+                // クリックイベント
+                bar.onclick = (e) => {
+                    e.stopPropagation();
+                    openModal(task.id);
+                };
+
+                barsContainerEl.appendChild(bar);
+            });
+
+            rowIndex++;
+        });
+
+        // 高さ調整
+        barsContainerEl.style.height = `${Math.max(rowIndex * CONFIG.rowHeight, 400)}px`;
+    }
+
+    function updateTodayLine() {
+        const today = new Date();
+        // 時間をリセット
+        today.setHours(0,0,0,0);
+        
+        if (today < chartStartDate || today > chartEndDate) return;
+
+        const diff = getDaysDiff(chartStartDate, today);
+        const left = diff * CONFIG.colWidth + (CONFIG.colWidth / 2);
+
+        const marker = document.getElementById('today-marker');
+        marker.classList.remove('hidden');
+        marker.style.left = `${left}px`;
+    }
+
+    // --- ユーティリティ ---
+    function getDaysDiff(date1, date2) {
+        // 時刻を無視して日付だけで差分計算
+        const d1 = new Date(date1.getFullYear(), date1.getMonth(), date1.getDate());
+        const d2 = new Date(date2.getFullYear(), date2.getMonth(), date2.getDate());
+        return Math.floor((d2 - d1) / (1000 * 60 * 60 * 24));
+    }
+
+    function setupSyncScroll() {
+        const header = document.getElementById('timeline-header-container');
+        const body = document.getElementById('gantt-body');
+        const list = document.getElementById('crop-list');
+
+        body.addEventListener('scroll', () => {
+            header.scrollLeft = body.scrollLeft;
+            list.scrollTop = body.scrollTop;
+        });
+    }
+
+    function scrollToToday() {
+        const today = new Date();
+        if (today >= chartStartDate && today <= chartEndDate) {
+            const diff = getDaysDiff(chartStartDate, today);
+            const scrollPos = (diff * CONFIG.colWidth) - (window.innerWidth / 2);
+            document.getElementById('gantt-body').scrollLeft = Math.max(0, scrollPos);
+        }
+    }
+
+    // --- モーダル操作 ---
+    let currentEditId = null;
+
+    function openModal(id = null) {
+        const modal = document.getElementById('modal');
+        const deleteBtn = document.getElementById('delete-btn');
+        
+        currentEditId = id;
+        
+        // フォームのリセット
+        if (id === null) {
+            // 新規作成
+            document.getElementById('task-id').value = '';
+            document.getElementById('crop-name').value = '';
+            document.getElementById('crop-icon').value = '🍅';
+            setType('planting');
+            document.getElementById('start-date').value = new Date().toISOString().split('T')[0];
+            document.getElementById('end-date').value = new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0]; // 1週間後
+            document.getElementById('task-memo').value = '';
+            deleteBtn.classList.add('hidden');
+        } else {
+            // 編集
+            const task = tasks.find(t => t.id === id);
+            if (!task) return;
+
+            document.getElementById('task-id').value = task.id;
+            document.getElementById('crop-name').value = task.crop;
+            document.getElementById('crop-icon').value = task.icon;
+            setType(task.type);
+            document.getElementById('start-date').value = task.start;
+            document.getElementById('end-date').value = task.end;
+            document.getElementById('task-memo').value = task.memo || '';
+            deleteBtn.classList.remove('hidden');
+        }
+
+        modal.classList.remove('hidden');
+    }
+
+    // 特定の作物で新規作成するショートカット
+    function openModalForNew(cropName, icon) {
+        openModal(null);
+        document.getElementById('crop-name').value = cropName;
+        document.getElementById('crop-icon').value = icon;
+    }
+
+    function closeModal() {
+        document.getElementById('modal').classList.add('hidden');
+    }
+
+    function setType(type) {
+        document.getElementById('task-type').value = type;
+        // ボタンのスタイル更新
+        document.querySelectorAll('.type-btn').forEach(btn => {
+            if (btn.dataset.type === type) {
+                btn.classList.add('ring-2', 'ring-green-500', 'bg-green-50');
+            } else {
+                btn.classList.remove('ring-2', 'ring-green-500', 'bg-green-50');
+            }
+        });
+    }
+
+    // --- CRUD処理 ---
+    function saveTask() {
+        const id = document.getElementById('task-id').value;
+        const crop = document.getElementById('crop-name').value.trim();
+        const icon = document.getElementById('crop-icon').value;
+        const type = document.getElementById('task-type').value;
+        const start = document.getElementById('start-date').value;
+        const end = document.getElementById('end-date').value;
+        const memo = document.getElementById('task-memo').value;
+
+        if (!crop || !start || !end) {
+            alert('作物名と日付は必須です');
+            return;
+        }
+
+        if (start > end) {
+            alert('終了日は開始日より後に設定してください');
+            return;
+        }
+
+        const newTask = {
+            id: id ? parseInt(id) : Date.now(),
+            crop,
+            icon,
+            type,
+            start,
+            end,
+            memo
+        };
+
+        if (id) {
+            const index = tasks.findIndex(t => t.id === parseInt(id));
+            if (index !== -1) tasks[index] = newTask;
+        } else {
+            tasks.push(newTask);
+        }
+
+        saveToStorage();
+        renderChart();
+        closeModal();
+        showToast('保存しました！');
+    }
+
+    function deleteTask() {
+        if (!currentEditId) return;
+        if (!confirm('本当に削除しますか？')) return;
+
+        tasks = tasks.filter(t => t.id !== currentEditId);
+        saveToStorage();
+        renderChart();
+        closeModal();
+        showToast('削除しました');
+    }
+
+    function resetData() {
+        if (!confirm('全てのデータを初期状態に戻しますか？')) return;
+        tasks = JSON.parse(JSON.stringify(defaultData));
+        saveToStorage();
+        renderChart();
+        showToast('リセットしました');
+    }
+
+    function saveToStorage() {
+        localStorage.setItem('gardenGanttData', JSON.stringify(tasks));
+    }
+
+    function showToast(msg) {
+        const toast = document.getElementById('toast');
+        toast.textContent = msg;
+        toast.classList.remove('translate-y-20', 'opacity-0');
+        setTimeout(() => {
+            toast.classList.add('translate-y-20', 'opacity-0');
+        }, 2000);
+    }
+
+    // --- 実行 ---
+    window.onload = init;
+
+</script>
+</body>
+</html>
